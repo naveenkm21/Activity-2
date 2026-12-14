@@ -1,0 +1,2 @@
+# Optional: real semantic embeddings (BGE-small). Without it the app falls back to a hashing embedder.
+sentence-transformers>=3.0
