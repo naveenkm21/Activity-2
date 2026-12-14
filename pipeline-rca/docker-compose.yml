@@ -1,0 +1,55 @@
+# Full local stack: PostgreSQL + FastAPI backend + Next.js frontend (+ optional Ollama).
+#   cp .env.example .env   # then set JWT_SECRET and POSTGRES_PASSWORD
+#   docker compose up --build
+#   docker compose --profile llm up --build    # also start Ollama, then: docker compose exec ollama ollama pull qwen2.5:3b-instruct
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pipelinerca}
+      POSTGRES_USER: ${POSTGRES_USER:-pipelinerca}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pipelinerca} -d ${POSTGRES_DB:-pipelinerca}"]
+      interval: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      args: { INSTALL_ML: "${INSTALL_ML:-true}" }
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pipelinerca}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-pipelinerca}
+      AUTO_CREATE_SCHEMA: "false"
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      LLM_PROVIDER: ${LLM_PROVIDER:-none}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b-instruct}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      ALLOW_USER_LLM_ENDPOINTS: ${ALLOW_USER_LLM_ENDPOINTS:-false}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-auto}
+    volumes: [appdata:/app/data]
+    ports: ["8000:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  frontend:
+    build:
+      context: ./frontend
+      args: { NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:8000}" }
+    ports: ["3000:3000"]
+    depends_on: [backend]
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [llm]
+    volumes: [ollama:/root/.ollama]
+    ports: ["11434:11434"]
+
+volumes:
+  pgdata:
+  appdata:
+  ollama:
